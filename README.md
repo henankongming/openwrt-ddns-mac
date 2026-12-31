@@ -26,8 +26,8 @@
 在包含 OpenWrt 源码的工作区执行：
 
 ```sh
-git -C openwrt/luci apply ../openwrt-ddns-mac/patches/luci/001-ipv6-mac-source.patch
-git -C openwrt/packages apply ../openwrt-ddns-mac/patches/packages/001-ddns-scripts-ipv6-mac.patch
+git -C openwrt/luci apply ../../openwrt-ddns-mac/patches/luci/001-ipv6-mac-source.patch
+git -C openwrt/packages apply ../../openwrt-ddns-mac/patches/packages/001-ddns-scripts-ipv6-mac.patch
 ```
 
 这里假设目录结构为：
@@ -49,7 +49,7 @@ workspace/
 ```sh
 ./scripts/feeds update -a
 ./scripts/feeds install luci-app-ddns ddns-scripts
-make package/luci-app-ddns/compile V=s
+make package/feeds/luci/luci-app-ddns/compile V=s
 make package/feeds/packages/ddns-scripts/compile V=s
 ```
 
