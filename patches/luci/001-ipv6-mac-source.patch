@@ -1,0 +1,109 @@
+--- a/applications/luci-app-ddns/htdocs/luci-static/resources/view/ddns/overview.js
++++ b/applications/luci-app-ddns/htdocs/luci-static/resources/view/ddns/overview.js
+@@ -245,11 +245,12 @@
+ 			this.callDDnsGetEnv(),
+ 			this.callGenServiceList(),
+ 			this.callGetWanInterface(),
++			L.resolveDefault(network.fetchHostHints(), {}),
+ 			uci.load('ddns'),
+ 		]);
+ 	},
+ 
+-	render([resolved, status, env,  , wan_interface]) {
++	render([resolved, status, env,  , wan_interface, host_hints]) {
+ 		this.status = status;
+ 		const logdir = uci.get('ddns', 'global', 'ddns_logdir') || "/var/log/ddns";
+ 
+@@ -809,7 +810,18 @@
+ 					o.value("web", _("URL"));
+ 					o.value("interface", _("Interface"));
+ 					o.value("script", _("Script"));
++					if (ipv6 == "1")
++						o.value("mac", _("MAC"));
++					o.validate = function(section_id, value) {
++						if (value == "mac" && use_ipv6.formvalue(section_id) != "1")
++							return _("MAC source is only available for IPv6");
++
++						return true;
++					};
+ 					o.write = function(section_id, formvalue) {
++						if (formvalue != "mac")
++							uci.unset('ddns', section_id, "ip_mac");
++
+ 						switch(formvalue) {
+ 							case 'network':
+ 								uci.unset('ddns', section_id, "ip_url");
+@@ -831,6 +843,12 @@
+ 								uci.unset('ddns', section_id, "ip_url");
+ 								uci.unset('ddns', section_id, "ip_interface");
+ 								break;
++							case 'mac':
++								uci.unset('ddns', section_id, "ip_network");
++								uci.unset('ddns', section_id, "ip_url");
++								uci.unset('ddns', section_id, "ip_interface");
++								uci.unset('ddns', section_id, "ip_script");
++								break;
+ 							default:
+ 								break;
+ 						};
+@@ -871,6 +889,32 @@
+ 					o.depends("ip_source", "script")
+ 					o.placeholder = "/path/to/script.sh"
+ 
++					o = s.taboption('advanced', form.ListValue, 'ip_mac',
++						_("MAC address"),
++						_("Set the MAC address of the device to read system IP address from"));
++					o.modalonly = true;
++					o.depends("ip_source", "mac");
++					o.rmempty = false;
++					o.datatype = 'macaddr';
++
++					const host_mac_map = {};
++					Object.keys(host_hints || {}).forEach(function(mac) {
++						host_mac_map[mac.toUpperCase()] = host_hints[mac];
++					});
++
++					const saved_mac = uci.get('ddns', section_id, 'ip_mac');
++					if (saved_mac && /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(saved_mac))
++						host_mac_map[saved_mac.toUpperCase()] =
++							host_mac_map[saved_mac.toUpperCase()] || {};
++
++					Object.keys(host_mac_map).sort().forEach(function(mac) {
++						const host = host_mac_map[mac] || {};
++						o.value(mac, '%s — %s'.format(host.name || _('Unknown device'), mac));
++					});
++
++					if (Object.keys(host_mac_map).length == 0)
++						o.value('', _('No known devices found'));
++
+ 					o = s.taboption('advanced', widgets.NetworkSelect, 'interface',
+ 						_("Event Network"),
+ 						_("Network on which the ddns-updater scripts will be started"));
+
+--- a/applications/luci-app-ddns/po/zh_Hans/ddns.po
++++ b/applications/luci-app-ddns/po/zh_Hans/ddns.po
+@@ -290,6 +290,24 @@
+ msgid "Last Update"
+ msgstr "上次更新"
+ 
++msgid "MAC"
++msgstr "MAC"
++
++msgid "MAC address"
++msgstr "MAC 地址"
++
++msgid "MAC source is only available for IPv6"
++msgstr "MAC 地址来源仅适用于 IPv6"
++
++msgid "No known devices found"
++msgstr "未发现已知设备"
++
++msgid "Set the MAC address of the device to read system IP address from"
++msgstr "设定用于读取系统 IP 地址的设备 MAC"
++
++msgid "Unknown device"
++msgstr "未知设备"
++
+ msgid "Log File Viewer"
+ msgstr "日志查看器"
+ 
