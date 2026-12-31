@@ -1,0 +1,160 @@
+--- a/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_functions.sh
++++ b/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_functions.sh
+@@ -861,7 +861,7 @@
+ 
+ get_current_ip () {
+ 	# $1	Name of Variable to store current IP
+-	local ip_var data retries flags skip_re
++	local ip_var data retries flags skip_re __MAC __MATCHES __COUNT
+ 	ip_var="$1"
+ 	data=""
+ 	retries=0
+@@ -896,6 +896,56 @@
+ 			data=$(ip -o -$((use_ipv6 ? 6 : 4)) -br -js addr show dev "$ip_interface" scope global $flags | "$jsonfilter" -e '@[0].addr_info[*].local' | grep -vi "$skip_re" | head -n 1)
+ 			[ -n "$data" ] && write_log 7 "Current IP '$data' detected on interface '$ip_interface'"
+ 			;;
++		"mac")
++			[ "$use_ipv6" -eq 1 ] || {
++				write_log 14 "get_current_ip: source 'mac' requires IPv6"
++				return 2
++			}
++			[ -n "$ip_mac" ] || {
++				write_log 14 "get_current_ip: 'ip_mac' not set for source 'mac'"
++				return 2
++			}
++			__MAC=$(printf "%s" "$ip_mac" | tr 'A-F' 'a-f')
++			printf '%s\n' "$__MAC" | grep -Eq '^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$' || {
++				write_log 14 "get_current_ip: invalid MAC address '$ip_mac'"
++				return 2
++			}
++
++			write_log 7 "MAC address: $ip_mac"
++			# Only use NUD-reachable entries; stale cache entries may belong to offline devices.
++			__MATCHES=$(ip -6 neigh show nud reachable 2>/dev/null |
++				awk -v mac="$__MAC" '
++					{
++						for (i = 2; i < NF; i++) {
++							if ($i == "lladdr" && tolower($(i + 1)) == mac) {
++								print $1
++								break
++							}
++						}
++					}')
++			# Exclude link-local, multicast and unspecified/loopback addresses.
++			# Keep the existing DDNS private-address policy for other IPv6 ranges.
++			__MATCHES=$(printf '%s\n' "$__MATCHES" |
++				grep -Eiv '^(fe[89ab]|ff|::1?$|::ffff:)' |
++				grep -vi "$skip_re" |
++				sort -u)
++			__COUNT=$(printf '%s\n' "$__MATCHES" | awk 'NF { count++ } END { print count + 0 }')
++
++			case "$__COUNT" in
++			1)
++				data="$__MATCHES"
++				write_log 7 "Found IPv6 address: $data"
++				;;
++			0)
++				write_log 4 "No reachable global IPv6 address found for MAC '$ip_mac'"
++				;;
++			*)
++				# The neighbor table does not expose remote temporary/deprecated flags.
++				# Refuse to guess when multiple eligible addresses exist.
++				write_log 4 "Multiple reachable IPv6 addresses found for MAC '$ip_mac'; refusing ambiguous selection"
++				;;
++			esac
++			;;
+ 		"script")
+ 			[ -z "$ip_script" ] && { write_log 12 "get_current_ip: 'ip_script' not set for source 'script'"; return 2; }
+ 			write_log 7 "#> $ip_script >'$DATFILE' 2>'$ERRFILE'"
+
+--- a/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_updater.sh
++++ b/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_updater.sh
+@@ -111,11 +111,12 @@
+ #
+ # use_syslog	log activity to syslog
+ #
+-# ip_source	source to detect current IP ('network' or 'web' or 'script' or 'interface')
++# ip_source	source to detect current IP ('network', 'web', 'script', 'interface' or 'mac')
+ # ip_network	local defined network to read IP from i.e. 'wan' or 'wan6'
+ # ip_url	URL to read current IP from i.e. http://checkip.dyndns.com/ or http://checkipv6.dyndns.com/
+ # ip_script	full path and name of your script to detect current IP
+ # ip_interface	physical interface to use for detecting
++# ip_mac	MAC address to read the current IPv6 address from when ip_source is 'mac'
+ #
+ # check_interval	check for changes every
+ # check_interval_min	check_interval minimum value (used to be check_interval's minimum value of 300 seconds)
+
+--- a/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_lucihelper.sh
++++ b/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_lucihelper.sh
+@@ -19,7 +19,7 @@
+  $MYPROG [options] -- command
+ 
+ Commands:
+- get_local_ip        using given INTERFACE or NETWORK or SCRIPT or URL
++ get_local_ip        using given INTERFACE or NETWORK or MAC or SCRIPT or URL
+  get_registered_ip   for given FQDN
+  verify_dns          given DNS-SERVER
+  verify_proxy        given PROXY
+@@ -35,6 +35,7 @@
+  -g                  => is_glue=1           (default 0)
+  -i INTERFACE        => ip_interface=INTERFACE; ip_source="interface"
+  -l FQDN             => lookup_host=FQDN
++ -m MAC              => ip_mac=MAC; ip_source="mac"
+  -n NETWORK          => ip_network=NETWORK; ip_source="network"
+  -p PROXY            => proxy=[USER:PASS@]PROXY:PORT
+  -s SCRIPT           => ip_script=SCRIPT; ip_source="script"
+@@ -70,7 +71,7 @@
+ is_glue=0		# Is glue record - default 0 - No
+ use_https=0		# not needed but must be set
+ 
+-while getopts ":6d:fghi:l:n:p:s:S:tu:Lv:V" OPT; do
++while getopts ":6d:fghi:l:m:n:p:s:S:tu:Lv:V" OPT; do
+ 	case "$OPT" in
+ 		6)	use_ipv6=1;;
+ 		d)	dns_server="$OPTARG";;
+@@ -78,6 +79,7 @@
+ 		g)	is_glue=1;;
+ 		i)	ip_interface="$OPTARG"; ip_source="interface";;
+ 		l)	lookup_host="$OPTARG";;
++		m)	ip_mac="$OPTARG"; ip_source="mac";;
+ 		n)	ip_network="$OPTARG"; ip_source="network";;
+ 		p)	proxy="$OPTARG";;
+ 		s)	ip_script="$OPTARG"; ip_source="script";;
+
+--- a/net/ddns-scripts/files/etc/config/ddns
++++ b/net/ddns-scripts/files/etc/config/ddns
+@@ -30,4 +30,7 @@
+ 	option interface	"wan6"
+ 	option ip_source	"network"
+ 	option ip_network	"wan6"
++	# To detect an internal IPv6 device by its MAC instead:
++	# option ip_source	"mac"
++	# option ip_mac		"AA:BB:CC:DD:EE:FF"
+ 	option use_api_check    "0"
+
+--- a/net/ddns-scripts/samples/ddns.config_sample
++++ b/net/ddns-scripts/samples/ddns.config_sample
+@@ -186,8 +186,8 @@
+ 	###########
+ 	# you need to specify how ddns-scripts should detect you current local ip.
+ 	# the ip_source could be set to "network", "web", "interface" or "script"
+-	# the parameters below specifying the additional information needed for
+-	# the corresponding ip_spource configuration
++	# "mac" is available for IPv6 only. The parameters below specify the
++	# additional information needed for the corresponding ip_source.
+ 	# default: "network"
+ 
+ 	# ip_source "network" additional uses option ip_network and detects the
+@@ -221,6 +221,12 @@
+ #	option ip_source "script"
+ #	option ip_script ""
+ 
++	# ip_source "mac" reads the IPv6 address from the neighbour table using
++	# the selected MAC address. It requires use_ipv6 "1" and a reachable
++	# neighbour entry. Ambiguous multiple addresses are rejected, not guessed.
++#	option ip_source "mac"
++#	option ip_mac "AA:BB:CC:DD:EE:FF"
++
+ 	# This option can be used in combination with ip_source "web" and ip_url.
+ 	# It adds a given user agent string to the request.
+ 	# Will only be used when wget or wget-ssl is installed.
