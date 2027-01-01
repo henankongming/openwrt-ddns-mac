@@ -29,7 +29,7 @@
 +			}
 +
 +			write_log 7 "MAC address: $ip_mac"
-+\t\t\t# Read the full neighbour table: valid entries may be STALE between packets.
++			# Read the full neighbour table: valid entries may be STALE between packets.
 +			# Accept usable NUD states, but never FAILED or INCOMPLETE entries.
 +			__MATCHES=$(ip -6 neigh show 2>/dev/null |
 +				awk -v mac="$__MAC" '
