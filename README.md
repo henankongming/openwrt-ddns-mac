@@ -21,41 +21,65 @@
 
 注意：Linux 邻居表不提供远端 IPv6 地址的 temporary/deprecated 标记。因此补丁无法从路由器端证明一个唯一的 REACHABLE 地址绝非临时地址；若多个候选地址同时可见，补丁会拒绝选择。需要设备稳定地址时，建议在客户端关闭隐私临时地址或使用固定 DHCPv6 地址，并在设备上验证。
 
-## 应用补丁
+## 应用补丁（在 OpenWrt 源码根目录操作）
 
-在包含 OpenWrt 源码的工作区执行：
+这两个补丁要应用到 **OpenWrt 编译源码树**，不是直接在已经运行的路由器上执行。先把两个补丁文件复制到 OpenWrt 源码根目录（即能看到 `feeds/`、`package/`、`target/`、`scripts/` 的目录），并确认 feeds 已经更新、安装。
+
+将文件放好后，源码根目录应类似：
+
+```text
+openwrt/
+├── 001-ipv6-mac-source.patch
+├── 001-ddns-scripts-ipv6-mac.patch
+├── feeds/
+│   ├── luci/
+│   └── packages/
+├── package/
+├── target/
+└── scripts/
+```
+
+在 OpenWrt 源码根目录打开终端，依次执行：
 
 ```sh
-git -C openwrt/luci apply ../../openwrt-ddns-mac/patches/luci/001-ipv6-mac-source.patch
-git -C openwrt/packages apply ../../openwrt-ddns-mac/patches/packages/001-ddns-scripts-ipv6-mac.patch
+cd /你的路径/openwrt
+
+# 确认两个补丁文件和 feeds 目录都存在
+ls -l 001-ipv6-mac-source.patch 001-ddns-scripts-ipv6-mac.patch
+ls -ld feeds/luci feeds/packages
+
+# 先检查补丁是否可以干净应用（只检查，不修改文件）
+patch --dry-run -p1 -d feeds/luci < 001-ipv6-mac-source.patch
+patch --dry-run -p1 -d feeds/packages < 001-ddns-scripts-ipv6-mac.patch
+
+# 检查通过后，正式应用两个补丁
+patch -p1 -d feeds/luci < 001-ipv6-mac-source.patch
+patch -p1 -d feeds/packages < 001-ddns-scripts-ipv6-mac.patch
 ```
 
-这里假设目录结构为：
-
-```
-workspace/
-  openwrt/
-    luci/
-    packages/
-  openwrt-ddns-mac/
-```
-
-如果你的源码目录不同，请相应调整路径。两个补丁可以独立应用到各自上游仓库。
-
-## 编译
-
-在 OpenWrt 构建根目录中：
+如果提示 `patch` 命令不存在，请先在编译主机安装 patch 工具。如果提示找不到文件，请检查当前目录是否为 OpenWrt 源码根目录，以及 `feeds/luci`、`feeds/packages` 是否存在。若尚未初始化 feeds，可先执行：
 
 ```sh
 ./scripts/feeds update -a
 ./scripts/feeds install luci-app-ddns ddns-scripts
+```
+
+**注意：** 上述 `patch` 命令是在拥有完整 OpenWrt 源码的编译主机上执行，不是在普通路由器 SSH 会话中执行。补丁应用后再编译并将生成的软件包/固件安装到路由器。
+
+## 编译
+
+仍在 OpenWrt 源码根目录执行：
+
+```sh
 make package/feeds/luci/luci-app-ddns/compile V=s
 make package/feeds/packages/ddns-scripts/compile V=s
 ```
 
 具体 package target 可能随 feeds 布局而异；以本地 `./scripts/feeds list` 和 `make menuconfig` 中的软件包归属为准。
 
-## 路由器验证
+## 路由器 SSH 验证
+
+编译并安装更新后的软件包/固件后，再 SSH 登录路由器。以下命令在路由器的 shell 中执行；不需要切换到 OpenWrt 源码目录。
 
 1. 查看 LuCI 主机提示是否能返回目标 MAC/hostname：
 
@@ -77,15 +101,22 @@ ip -6 neigh show | grep -i 'AA:BB:CC:DD:EE:FF'
 echo $?
 ```
 
-4. 查看服务日志：
+4. 查看 DDNS 日志：
 
 ```sh
 logread -e ddns
-cat /var/log/ddns/<service-section>.log
+# 如果配置了文件日志，再查看对应服务日志：
+ls -l /var/log/ddns/
 ```
 
-5. 分别验证 IPv4 + network/web/interface/script、IPv6 + 原有来源，以及 IPv6 + MAC；目标设备断开后，内核可能暂时保留 `STALE` 邻居缓存；因此应结合实际断连测试确认行为。补丁只按允许的 NUD 状态和地址范围筛选，不把 `STALE` 一概视为离线。若同一 MAC 对应多个可达全局 IPv6，日志应显示拒绝歧义选择。
+5. 在 LuCI 中将 DDNS 服务设置为 IPv6，并选择 IP 来源 `MAC`，填写目标设备 MAC；也可以检查 UCI 配置：
 
+```sh
+uci show ddns
+```
+
+验证时应确认 helper 返回目标设备唯一的公网 IPv6，DDNS 日志出现 `Found IPv6 address` 和 `Update successful`。若同一 MAC 对应多个符合条件的公网 IPv6，补丁会拒绝猜测并记录歧义日志。
+ 
 ## 本次检查范围
 
 LuCI 页面使用现有 `network.fetchHostHints()`；ddns-scripts 使用现有 `get_current_ip()`。无需改动 `dynamic_dns_updater.sh` 的执行流程，也无需增加 provider、守护进程或额外软件包。
