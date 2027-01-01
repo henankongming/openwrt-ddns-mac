@@ -9,7 +9,7 @@
  	ip_var="$1"
  	data=""
  	retries=0
-@@ -896,6 +896,56 @@
+@@ -896,3 +896,20 @@
  			data=$(ip -o -$((use_ipv6 ? 6 : 4)) -br -js addr show dev "$ip_interface" scope global $flags | "$jsonfilter" -e '@[0].addr_info[*].local' | grep -vi "$skip_re" | head -n 1)
  			[ -n "$data" ] && write_log 7 "Current IP '$data' detected on interface '$ip_interface'"
  			;;
@@ -74,7 +74,7 @@
 
 --- a/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_updater.sh
 +++ b/net/ddns-scripts/files/usr/lib/ddns/dynamic_dns_updater.sh
-@@ -111,11 +111,12 @@
+@@ -111,12 +111,13 @@
  #
  # use_syslog	log activity to syslog
  #
@@ -117,7 +117,7 @@
  	case "$OPT" in
  		6)	use_ipv6=1;;
  		d)	dns_server="$OPTARG";;
-@@ -78,6 +79,7 @@
+@@ -78,7 +79,8 @@
  		g)	is_glue=1;;
  		i)	ip_interface="$OPTARG"; ip_source="interface";;
  		l)	lookup_host="$OPTARG";;
@@ -128,7 +128,7 @@
 
 --- a/net/ddns-scripts/files/etc/config/ddns
 +++ b/net/ddns-scripts/files/etc/config/ddns
-@@ -30,4 +30,7 @@
+@@ -30,5 +30,8 @@
  	option interface	"wan6"
  	option ip_source	"network"
  	option ip_network	"wan6"
@@ -150,7 +150,7 @@
  	# default: "network"
  
  	# ip_source "network" additional uses option ip_network and detects the
-@@ -221,6 +221,12 @@
+@@ -221,7 +221,13 @@
  #	option ip_source "script"
  #	option ip_script ""
  
