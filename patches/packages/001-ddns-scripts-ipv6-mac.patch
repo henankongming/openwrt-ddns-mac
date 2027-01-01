@@ -54,12 +54,12 @@
 +				write_log 7 "Found IPv6 address: $data"
 +				;;
 +			0)
-+				write_log 4 "No reachable global IPv6 address found for MAC '$ip_mac'"
++				write_log 4 "No usable global IPv6 address found for MAC '$ip_mac'"
 +				;;
 +			*)
 +				# The neighbor table does not expose remote temporary/deprecated flags.
 +				# Refuse to guess when multiple eligible addresses exist.
-+				write_log 4 "Multiple reachable IPv6 addresses found for MAC '$ip_mac'; refusing ambiguous selection"
++				write_log 4 "Multiple usable global IPv6 addresses found for MAC '$ip_mac'; refusing ambiguous selection"
 +				;;
 +			esac
 +			;;
