@@ -29,24 +29,29 @@
 +			}
 +
 +			write_log 7 "MAC address: $ip_mac"
-+			# Only use NUD-reachable entries; stale cache entries may belong to offline devices.
-+			__MATCHES=$(ip -6 neigh show nud reachable 2>/dev/null |
-+				awk -v mac="$__MAC" '
-+					{
-+						for (i = 2; i < NF; i++) {
-+							if ($i == "lladdr" && tolower($(i + 1)) == mac) {
-+								print $1
-+								break
-+							}
-+						}
-+					}')
-+			# Exclude link-local, multicast and unspecified/loopback addresses.
-+			# Keep the existing DDNS private-address policy for other IPv6 ranges.
-+			__MATCHES=$(printf '%s\n' "$__MATCHES" |
-+				grep -Eiv '^(fe[89ab]|ff|::1?$|::ffff:)' |
-+				grep -vi "$skip_re" |
-+				sort -u)
-+			__COUNT=$(printf '%s\n' "$__MATCHES" | awk 'NF { count++ } END { print count + 0 }')
++			# Read the full neighbour table: valid entries may be STALE between packets.
+			# Accept usable NUD states, but never FAILED or INCOMPLETE entries.
+			__MATCHES=$(ip -6 neigh show 2>/dev/null |
+				awk -v mac="$__MAC" '
+					{
+						state = toupper($NF)
+						if (state != "REACHABLE" && state != "STALE" &&
+						    state != "DELAY" && state != "PROBE")
+							next
+						for (i = 2; i < NF; i++) {
+							if ($i == "lladdr" && tolower($(i + 1)) == mac) {
+								print $1
+								break
+							}
+						}
+					})
+			# Exclude link-local (fe80::/10), ULA (fc00::/7), multicast,
+			# unspecified, loopback and IPv4-mapped IPv6 addresses.
+			__MATCHES=$(printf '%s\n' "$__MATCHES" |
+				grep -Eiv '^(fe[89ab]|fc|fd|ff|::1?$|::ffff:)' |
+				grep -vi "$skip_re" |
+				sort -u)
+			__COUNT=$(printf '%s\n' "$__MATCHES" | awk 'NF { count++ } END { print count + 0 }')
 +
 +			case "$__COUNT" in
 +			1)
